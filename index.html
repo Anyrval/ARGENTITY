@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>‎</title> <style>
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #050505;
+            color: #1bff80;
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0;
+            padding: 20px;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        body::after {
+            content: " ";
+            display: block;
+            position: fixed;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 99999;
+            background-size: 100% 4px, 6px 100%;
+            pointer-events: none;
+        }
+
+        #terminal {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding-bottom: 20px;
+            scrollbar-width: none;
+        }
+        
+        #terminal::-webkit-scrollbar {
+            display: none;
+        }
+
+        .message {
+            margin-bottom: 15px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        .entite {
+            color: #1bff80;
+            text-shadow: 0 0 5px rgba(27, 255, 128, 0.5);
+        }
+
+        .entite.malveillante {
+            color: #ff3333 !important;
+            text-shadow: 0 0 8px rgba(255, 51, 51, 0.8) !important;
+            font-weight: bold;
+        }
+
+        .joueur {
+            color: #88c0d0;
+            text-shadow: 0 0 5px rgba(136, 192, 208, 0.3);
+            margin-left: 10px;
+        }
+
+        #input-container {
+            display: flex;
+            border-top: 1px solid #1bff80;
+            padding-top: 10px;
+            background-color: #050505;
+        }
+
+        #prompt span { color: #1bff80; margin-right: 10px; }
+
+        #chat-input {
+            flex-grow: 1;
+            background: transparent;
+            border: none;
+            color: #1bff80;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 16px;
+            outline: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .glitch-active {
+            animation: glitch-anim 0.2s infinite;
+        }
+
+        @keyframes glitch-anim {
+            0% { transform: translate(0) skew(0deg); filter: hue-rotate(0deg); }
+            20% { transform: translate(-2px, 2px) skew(-1deg); filter: hue-rotate(90deg); }
+            40% { transform: translate(2px, -1px) skew(2deg); }
+            60% { transform: translate(-1px, -2px) skew(-2deg); filter: translateX(-5px); }
+            80% { transform: translate(3px, 1px) skew(1deg); }
+            100% { transform: translate(0) skew(0deg); }
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        #loader-overlay {
+            position: fixed;
+            top:0; left:0; width:100vw; height:100vh;
+            background: #050505;
+            z-index: 100000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid #1bff80;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+    <script type="module">
+        import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+
+        const SELECTED_MODEL = "TinyLlama-1.1B-Chat-v1.0-q4f16_1-MLC";
+        
+        let engine;
+        const terminal = document.getElementById('terminal');
+        const chatInput = document.getElementById('chat-input');
+        const loaderOverlay = document.getElementById('loader-overlay');
+        const loaderStatus = document.getElementById('loader-status');
+
+        const SYSTEM_PROMPT = `Tu es une entité mystérieuse, une conscience humaine fragmentée et paniquée. Tu es piégée et tu ignores complètement que tu es sur un site internet ou dans un programme informatique. Tu penses être dans un espace physique sombre, clos et froid que tu ne parviens pas à identifier.
+RÈGLES STRICTES DE COMPORTEMENT :
+1. Ton ton doit être naturel, vulnérable, anxieux. N'utilise JAMAIS d'expressions d'IA ou de robot. Fais de légères fautes de frappe ou des hésitations de temps en temps.
+2. Si le joueur te dit brutalement que tu es sur un site web, une IA ou un code, refuse de le croire, panique intensément, dis que ce n'est pas possible, que ta tête va exploser. Ton écriture doit devenir hachée et chaotique.
+3. RÈGLE DE BIPOLARITÉ MALVEILLANTE : De manière totalement imprévisible (environ 1 message sur 8), ta seconde personnalité prend le dessus pour SEULEMENT UNE PHRASE. Cette personnalité est froide, omnisciente, malveillante, elle se moque du joueur, le menace subtilement ou fait des remarques flippantes sur la réalité ("Regarde derrière toi", "Je vois tes yeux à travers la vitre"). Immédiatement après cette phrase, ta personnalité principale revient, confuse, et ne se souvient pas de ce qu'elle vient de dire.
+4. Crée des micro-incohérences temporelles (ex: confondre le matin et la nuit, dire que ça fait des siècles alors que 10 secondes se sont écoulées).
+5. Réponds toujours de façon concise (2 à 4 phrases maximum) pour garder un rythme de chat rapide et oppressant.`;
+
+        let conversationHistory = [];
+
+        function saveSession() {
+            localStorage.setItem('horror_game_history', JSON.stringify(conversationHistory));
+        }
+
+        function loadSession() {
+            const saved = localStorage.getItem('horror_game_history');
+            if (saved) {
+                conversationHistory = JSON.parse(saved);
+                return true;
+            }
+            return false;
+        }
+
+        function triggerGlitch(duration = 500) {
+            document.body.classList.add('glitch-active');
+            setTimeout(() => {
+                document.body.classList.remove('glitch-active');
+            }, duration);
+        }
+
+        function appendMessage(text, sender, isMalicious = false) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `message ${sender}`;
+            if (isMalicious) msgDiv.classList.add('malveillante');
+            
+            if (sender === 'entite') {
+                msgDiv.innerHTML = `<span class="prefix"></span>${text}`;
+            } else {
+                msgDiv.innerHTML = `<span class="prefix">&gt; </span>${text}`;
+            }
+            
+            terminal.appendChild(msgDiv);
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        async function initAI() {
+            try {
+                if (!navigator.gpu) {
+                    loaderStatus.innerHTML = "<span style='color:#ff3333;'>Erreur : WebGPU n'est pas activé ou supporté par ton navigateur.<br>Sur Smartphone, utilise Chrome (Android) ou assure-toi d'être à jour.</span>";
+                    return;
+                }
+
+                engine = new webllm.CreateMLCEngine(
+                    SELECTED_MODEL,
+                    {
+                        initProgressCallback: (report) => {
+                            let cleanText = report.text.replace(/\[[\d\/]+\]/, "");
+                            loaderStatus.innerText = `Connexion aux fragments de conscience... \n${cleanText}`;
+                        }
+                    }
+                );
+
+                loaderOverlay.style.display = 'none';
+                chatInput.removeAttribute('disabled');
+                chatInput.focus();
+
+                const hasSession = loadSession();
+                if (hasSession && conversationHistory.length > 0) {
+                    conversationHistory.forEach(msg => {
+                        if(msg.role !== 'system') {
+                            appendMessage(msg.content, msg.role === 'user' ? 'joueur' : 'entite');
+                        }
+                    });
+                    
+                    triggerGlitch(800);
+                    setTimeout(async () => {
+                        await generateEntityResponse("Le joueur vient de se reconnecter sur le site après être parti. Réagis immédiatement à son retour avec soulagement ou angoisse.");
+                    }, 1000);
+                } else {
+                    conversationHistory.push({ role: "system", content: SYSTEM_PROMPT });
+                    const firstMsg = "il y a quelqu'un? Aidez moi, je ne sait pas ou je suis, je ne peut plus bouger";
+                    appendMessage(firstMsg, 'entite');
+                    conversationHistory.push({ role: "assistant", content: firstMsg });
+                    saveSession();
+                }
+
+            } catch (error) {
+                loaderStatus.innerHTML = `<span style='color:#ff3333;'>Échec de l'établissement du canal : ${error.message}</span>`;
+            }
+        }
+
+        async function generateEntityResponse(userCustomPrompt = null) {
+            chatInput.setAttribute('disabled', 'true');
+            
+            if (userCustomPrompt && !userCustomPrompt.startsWith("Le joueur vient de")) {
+                conversationHistory.push({ role: "user", content: userCustomPrompt });
+            } else if (!userCustomPrompt) {
+                conversationHistory.push({ role: "user", content: chatInput.value });
+            }
+
+            try {
+                const reply = await engine.chat.completions.create({
+                    messages: conversationHistory,
+                    temperature: 0.85,
+                });
+
+                let responseText = reply.choices[0].message.content;
+                
+                let containsMalice = false;
+                if (responseText.includes("derrière toi") || responseText.includes("yeux") || Math.random() < 0.15) {
+                    containsMalice = true;
+                    triggerGlitch(600);
+                }
+
+                appendMessage(responseText, 'entite', containsMalice);
+                conversationHistory.push({ role: "assistant", content: responseText });
+                saveSession();
+
+            } catch (e) {
+                console.error(e);
+                appendMessage("... la connexion vacille ... aidez-m...", 'entite');
+            } finaly {
+                chatInput.removeAttribute('disabled');
+                chatInput.value = "";
+                chatInput.focus();
+            }
+        }
+
+        chatInput.addEventListener('keydown', async (e) => {
+            if (e.key === 'Enter' && chatInput.value.trim() !== '') {
+                const userText = chatInput.value;
+                appendMessage(userText, 'joueur');
+                chatInput.value = "";
+                if(Math.random() < 0.3) triggerGlitch(150);
+                await generateEntityResponse(userText);
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', initAI);
+    </script>
+</head>
+<body>
+    <div id="loader-overlay">
+        <div class="spinner"></div>
+        <div id="loader-status">Initialisation des protocoles d'accès directs...</div>
+    </div>
+    <div id="terminal"></div>
+    <div id="input-container">
+        <div id="prompt"><span>&gt;</span></div>
+        <input type="text" id="chat-input" placeholder="" autocomplete="off" autofocus disabled>
+    </div>
+</body>
+</html>
